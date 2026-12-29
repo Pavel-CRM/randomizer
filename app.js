@@ -330,7 +330,7 @@ function totals() {
     head.textContent = r.title;
     if (r.values.length > 1) {
       const n = document.createElement('span');
-      n.textContent = ` ${fmt(r.values.length)}`;
+      n.textContent = `, ${fmt(r.values.length)} ${plural(r.values.length, ...WINNERS)}`;
       head.append(n);
     }
     list.append(...r.values.map(v => { const li = document.createElement('li'); li.textContent = show(v); return li; }));
