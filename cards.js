@@ -58,9 +58,9 @@ const Fan = (() => {
   }
 
   const wait = ms => new Promise(r => setTimeout(r, CALM ? 0 : ms));
-  async function shuffle() {
+  async function shuffle(quick) {
     reset();
-    for (const [m, ms] of [['deck', 520], ['split', 300], ['deck', 300], ['split', 300], ['deck', 420], ['low', 720]]) { mode = m; await wait(ms); }
+    for (const [m, ms] of quick ? [['deck', 480], ['split', 260], ['deck', 340], ['low', 620]] : [['deck', 520], ['split', 300], ['deck', 300], ['split', 300], ['deck', 420], ['low', 720]]) { mode = m; await wait(ms); }
   }
 
   // Вынимает карту и сообщает, откуда она вылетает

@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const ui = Object.fromEntries(
   ['home', 'ticket', 'rangeBox', 'listBox', 'from', 'to', 'list', 'count', 'less', 'more', 'repeats', 'repeatsRow', 'multi', 'multiRow', 'sort', 'note', 'pick', 'file', 'fileNote',
-    'color', 'results', 'resultsTitle', 'numbers', 'actions', 'meta', 'time', 'logoPick', 'logoDrop', 'logoNote', 'logoFile', 'again', 'copy', 'back', 'announce'].map(id => [id, $(id)]));
+    'color', 'results', 'resultsTitle', 'numbers', 'actions', 'meta', 'time', 'logoPick', 'logoDrop', 'logoNote', 'logoFile', 'next', 'skip', 'total', 'prizes', 'again', 'copy', 'back', 'announce'].map(id => [id, $(id)]));
 const STORE = 'randomizer-settings';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const fmt = n => n.toLocaleString('ru-RU');
@@ -15,6 +15,8 @@ const plural = (n, one, few, many) => {
 
 let running = false;
 let last = [];
+let rounds = [], stage = 0;        // призы по порядку розыгрыша; без призов — один выход
+let sorted = false, summary = '';
 let lastText = false;             // в последнем розыгрыше были не только числа
 
 // Билетов больше, чем клиентов, когда кто-то записан в списке несколько раз
@@ -43,17 +45,19 @@ function readPool() {
 function readSettings() {
   const { pool, error } = readPool();
   if (error) return { error };
-  const count = ui.count.valueAsNumber, list = mode() === 'list';
+  const prizes = Prizes.on ? Prizes.queue() : null;
+  if (prizes?.some(p => !Number.isInteger(p.count) || p.count < 1)) return { pool, prizes, error: 'Укажите, сколько разыграть каждого приза' };
+  const count = prizes ? prizes.reduce((sum, p) => sum + p.count, 0) : ui.count.valueAsNumber, list = mode() === 'list';
   const rule = list ? (ui.multi.checked ? 'ticket' : 'client') : ui.repeats.checked ? 'any' : 'ticket';
   if (!Number.isInteger(count) || count < 1) return { pool, error: 'Выбрать нужно хотя бы одного победителя' };
-  if (count > Rand.MAX_COUNT) return { pool, error: `За один раз можно выбрать до ${Rand.MAX_COUNT}` };
+  if (count > Rand.MAX_COUNT) return { pool, count, prizes, error: `За один раз можно выбрать до ${Rand.MAX_COUNT}` };
   if (rule === 'client' && count > pool.clients && pool.clients < pool.size) {
-    return { pool, error: `Клиентов только ${fmt(pool.clients)}. Выберите меньше или разрешите выигрывать несколько раз` };
+    return { pool, count, prizes, error: `Клиентов только ${fmt(pool.clients)}. ${prizes ? 'Уменьшите число призов' : 'Выберите меньше'} или разрешите выигрывать несколько раз` };
   }
   if (rule !== 'any' && count > pool.size) {
-    return { pool, error: `В розыгрыше только ${people(pool, WHO)}. ${list ? 'Выберите меньше' : 'Выберите меньше или включите повторы'}` };
+    return { pool, count, prizes, error: `В розыгрыше только ${people(pool, WHO)}. ${prizes ? 'Уменьшите число призов' : 'Выберите меньше'}${list ? '' : ' или включите повторы'}` };
   }
-  return { pool, count, rule, sort: ui.sort.checked };
+  return { pool, count, prizes, rule, sort: ui.sort.checked };
 }
 
 function refresh() {
@@ -64,6 +68,11 @@ function refresh() {
     input.style.fontSize = Math.min(48, 215 / Math.max(1, input.value.length)) + 'px';
   }
   const s = readSettings();
+  ui.prizes.hidden = ui.total.hidden = !Prizes.on;
+  ui.count.parentElement.hidden = Prizes.on;
+  ui.ticket.classList.toggle('with-prizes', Prizes.on);
+  document.querySelector('.amount label span').textContent = Prizes.on ? 'Всего призов' : 'Сколько выбрать';
+  ui.total.textContent = s.count ? fmt(s.count) : '—';
   ui.note.classList.toggle('bad', !!s.error);
   ui.note.textContent = s.error ||
     `В розыгрыше ${people(s.pool, WHO)}` +
@@ -230,24 +239,50 @@ async function run() {
     ui.ticket.classList.add('shake');
     return;
   }
-  running = true;
   save();
-  last = Rand.draw(s.pool, s.count, s.rule);
+  // Все победители выбираются сразу, одним розыгрышем, и раздаются призам по очереди
+  const winners = Rand.draw(s.pool, s.count, s.rule);
+  let at = 0;
+  rounds = (s.prizes || [{ name: '', count: s.count }]).map(({ name, main, typed, count }) =>
+    ({ name, main, title: main && typed ? `Главный приз: ${name}` : name, values: winners.slice(at, at += count) }));
+  sorted = s.sort;
+  stage = 0;
   const now = new Date();
   ui.time.dateTime = now.toISOString();
   ui.time.textContent = stamp(now);
   lastText = !!s.pool.text;
+  summary = `Из ${people(s.pool, OF)}` + (s.count === 1 ? '' : '. ' + RULES[mode() === 'range' && s.rule === 'ticket' ? 'range' : s.rule]);
 
-  ui.actions.classList.remove('on');
-  ui.announce.textContent = '';
   ui.home.inert = true;
   document.body.classList.add('busy');
-  const one = last.length === 1;
-  ui.resultsTitle.textContent = one ? 'Выбираем победителя' : 'Выбираем победителей';
-  ui.meta.textContent = `Из ${people(s.pool, OF)}` + (one ? '' : '. ' + RULES[mode() === 'range' && s.rule === 'ticket' ? 'range' : s.rule]);
-  ui.numbers.replaceChildren();
   ui.results.hidden = false;
-  await Promise.all([Fan.shuffle(), document.fonts.load('600 40px Commissioner', last.map(show).join('').slice(0, 400))]);
+  await play();
+}
+
+const WINNERS = ['победитель', 'победителя', 'победителей'];
+
+// Кнопки: между призами — «дальше», в конце — «ещё раз», «скопировать», «к настройкам»
+function buttons(more) {
+  ui.next.hidden = !more;
+  ui.skip.hidden = !more || stage === rounds.length - 1;
+  ui.again.hidden = ui.copy.hidden = ui.back.hidden = !!more;
+  if (more) ui.next.textContent = stage === rounds.length - 1 ? 'Все победители' : rounds[stage + 1].main ? 'Разыграть главный приз' : 'Следующий приз';
+}
+
+// Один выход карт: весь розыгрыш или очередной приз
+async function play() {
+  running = true;
+  const round = rounds[stage], many = rounds.length > 1;
+  last = round.values;
+  const one = last.length === 1;
+  ui.actions.classList.remove('on');
+  ui.announce.textContent = '';
+  ui.numbers.classList.remove('totals');
+  ui.resultsTitle.textContent = round.title || (one ? 'Выбираем победителя' : 'Выбираем победителей');
+  ui.meta.textContent = many ? `Приз ${stage + 1} из ${rounds.length}, ${fmt(last.length)} ${plural(last.length, ...WINNERS)}` : summary;
+  buttons(many);
+  ui.numbers.replaceChildren();
+  await Promise.all([Fan.shuffle(stage > 0), document.fonts.load('600 40px Commissioner', last.map(show).join('').slice(0, 400))]);
 
   const m = build();
   ui.numbers.scrollTop = 0;
@@ -263,21 +298,61 @@ async function run() {
   }
   await Promise.all(jobs);
   Fan.hide();
-  ui.resultsTitle.textContent = lastText ? (one ? 'Победитель' : 'Победители') : one ? 'Победивший номер' : 'Победившие номера';
+  if (!round.title) ui.resultsTitle.textContent = lastText ? (one ? 'Победитель' : 'Победители') : one ? 'Победивший номер' : 'Победившие номера';
 
-  if (s.sort && last.some((n, i) => i && Rand.compare(n, last[i - 1]) < 0)) {
+  if (sorted && last.some((n, i) => i && Rand.compare(n, last[i - 1]) < 0)) {
     await wait(CALM ? 0 : 500);
     await arrange();
+    round.values = last;
   }
 
   ui.actions.classList.add('on');
   ui.announce.textContent = `${ui.resultsTitle.textContent}: ${last.join(', ')}. Розыгрыш проведён ${ui.time.textContent}`;
-  ui.again.focus({ preventScroll: true, focusVisible: false });
+  (many ? ui.next : ui.again).focus({ preventScroll: true, focusVisible: false });
   running = false;
 }
 
-function close() {
+// Итог по всем призам, главный — первым
+const ranked = () => [...rounds].sort((a, b) => !!b.main - !!a.main);
+
+function totals() {
   if (running) return;
+  if (sorted) for (const r of rounds) r.values = [...r.values].sort(Rand.compare.bind(Rand));
+  dealt = [];
+  Fan.hide();
+  ui.resultsTitle.textContent = 'Все победители';
+  ui.meta.textContent = summary;
+  ui.numbers.classList.remove('scroll');
+  ui.numbers.classList.add('totals');
+  ui.numbers.replaceChildren(...ranked().map(r => {
+    const group = document.createElement('section'), head = document.createElement('h3'), list = document.createElement('ul');
+    group.classList.toggle('main', !!r.main);
+    head.textContent = r.title;
+    if (r.values.length > 1) {
+      const n = document.createElement('span');
+      n.textContent = ` ${fmt(r.values.length)}`;
+      head.append(n);
+    }
+    list.append(...r.values.map(v => { const li = document.createElement('li'); li.textContent = show(v); return li; }));
+    group.append(head, list);
+    return group;
+  }));
+  ui.numbers.scrollTop = 0;
+  buttons(false);
+  ui.announce.textContent = 'Все победители по призам';
+  ui.again.focus({ preventScroll: true, focusVisible: false });
+}
+
+function next() {
+  if (running) return;
+  if (stage === rounds.length - 1) return totals();
+  stage++;
+  play();
+}
+
+function close() {
+  // Пока разыграны не все призы, случайно выйти нельзя
+  if (running || !ui.next.hidden) return;
   Fan.home();
   ui.results.hidden = true;
   ui.home.inert = false;
@@ -286,7 +361,9 @@ function close() {
 }
 
 async function copy() {
-  const text = last.join(lastText ? '\n' : ', ');
+  const text = rounds[0].title
+    ? ranked().map(r => `${r.title}\n${r.values.join('\n')}`).join('\n\n')
+    : last.join(lastText ? '\n' : ', ');
   let ok = true;
   try {
     await navigator.clipboard.writeText(text);
@@ -303,7 +380,7 @@ async function copy() {
 }
 
 ui.ticket.addEventListener('submit', e => { e.preventDefault(); run(); });
-ui.ticket.addEventListener('input', () => { refresh(); save(); });
+ui.ticket.addEventListener('input', () => { Prizes.update(); save(); });
 
 async function load(file) {
   if (!file || running) return;
@@ -378,29 +455,21 @@ addEventListener('drop', e => {
   if (ui.results.hidden) (file?.type.startsWith('image/') ? loadLogo : load)(file);
 });
 
-// Одно нажатие — шаг на единицу, удержание листает быстрее
-for (const [button, delta] of [[ui.less, -1], [ui.more, 1]]) {
-  let timer = 0, held = false;
-  const stop = () => clearTimeout(timer);
-  button.addEventListener('pointerdown', () => {
-    held = false;
-    let pace = 160;
-    const tick = () => { held = true; nudge(delta); pace = Math.max(25, pace * .9); timer = setTimeout(tick, pace); };
-    timer = setTimeout(tick, 420);
-  });
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, stop);
-  button.addEventListener('click', () => { if (!held) nudge(delta); held = false; });
-}
+hold(ui.less, () => nudge(-1));
+hold(ui.more, () => nudge(1));
 $('backs').addEventListener('change', e => Fan.dress(e.target.value));
 ui.again.addEventListener('click', run);
+ui.next.addEventListener('click', next);
+ui.skip.addEventListener('click', totals);
 ui.back.addEventListener('click', close);
 ui.copy.addEventListener('click', copy);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !ui.results.hidden) close(); });
 addEventListener('resize', () => {
-  if (!ui.results.hidden && !running) { build(); dealt.forEach(d => d.el.classList.add('on')); }
+  if (!ui.results.hidden && !running && dealt.length) { build(); dealt.forEach(d => d.el.classList.add('on')); }
 });
 restore();
-refresh();
+Prizes.onchange(refresh);
+Prizes.restore();
 Brand.restore();
 setLogo(Logo.restore()).catch(() => setLogo(null));
 

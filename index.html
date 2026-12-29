@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400..700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026-12-29">
 </head>
 <body>
 <div id="fan" aria-hidden="true"></div>
@@ -76,13 +76,29 @@
         <input id="count" type="number" min="1" max="500" step="1" value="3">
         <button type="button" id="more" aria-label="Больше">+</button>
       </div>
+      <output id="total" hidden></output>
     </div>
 
     <div class="rules">
+      <label class="toggle"><span>Разные призы</span><input id="prizesOn" type="checkbox" role="switch"></label>
       <label class="toggle" id="repeatsRow"><span>Разрешить повторы</span><input id="repeats" type="checkbox" role="switch"></label>
       <label class="toggle" id="multiRow" hidden><span>Клиент может выиграть несколько раз</span><input id="multi" type="checkbox" role="switch"></label>
       <label class="toggle"><span>Расставить по порядку</span><input id="sort" type="checkbox" role="switch"></label>
     </div>
+
+    <section id="prizes" class="prizes" aria-label="Призы" hidden>
+      <ol id="prizeList"></ol>
+      <div class="prizes-foot">
+        <button type="button" id="prizeAdd">Добавить приз</button>
+        <fieldset id="prizeOrder">
+          <legend>Главный приз разыграть</legend>
+          <div class="modes">
+            <label><input type="radio" name="mainWhen" value="first"><span>В начале</span></label>
+            <label><input type="radio" name="mainWhen" value="last" checked><span>В конце</span></label>
+          </div>
+        </fieldset>
+      </div>
+    </section>
 
     <p id="note" role="status"></p>
     <button class="go" type="submit">Разыграть</button>
@@ -104,6 +120,8 @@
     <p id="meta"></p>
     <p id="when">Розыгрыш проведён <time id="time"></time></p>
     <div class="buttons">
+      <button id="next" class="go" type="button" hidden></button>
+      <button id="skip" class="ghost" type="button" hidden>Сразу все итоги</button>
       <button id="again" class="go" type="button">Ещё раз</button>
       <button id="copy" class="ghost" type="button">Скопировать</button>
       <button id="back" class="ghost" type="button">К настройкам</button>
@@ -112,10 +130,12 @@
 </section>
 <p id="announce" class="sr" aria-live="assertive"></p>
 
-<script src="random.js"></script>
-<script src="files.js"></script>
-<script src="logo.js"></script>
-<script src="cards.js"></script>
-<script src="app.js"></script>
+<script src="random.js?v=2026-12-29"></script>
+<script src="files.js?v=2026-12-29"></script>
+<script src="logo.js?v=2026-12-29"></script>
+<script src="cards.js?v=2026-12-29"></script>
+<script src="hold.js?v=2026-12-29"></script>
+<script src="prizes.js?v=2026-12-29"></script>
+<script src="app.js?v=2026-12-29"></script>
 </body>
 </html>
